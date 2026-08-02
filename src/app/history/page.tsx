@@ -1,14 +1,16 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import MealCard from '@/components/MealCard';
 import DailyProgress from '@/components/DailyProgress';
+import { getCurrentUser, getUserProfile, getMealsForDate, getMealsForRange, deleteMeal } from '@/lib/supabase';
 import type { Meal, MacroGoals } from '@/types';
+import type { User } from '@supabase/supabase-js';
 
 const DEFAULT_GOALS: MacroGoals = {
   calories: 2000,
   protein: 150,
-  carbs: 250,
+  carbs: 200,
   fat: 65,
 };
 
@@ -16,22 +18,63 @@ const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function HistoryPage() {
   const [selectedDate, setSelectedDate] = useState(new Date());
-  const [allMeals, setAllMeals] = useState<Meal[]>([]);
-  const [goals] = useState<MacroGoals>(DEFAULT_GOALS);
+  const [user, setUser] = useState<User | null>(null);
+  const [dayMeals, setDayMeals] = useState<Meal[]>([]);
+  const [weeklyMeals, setWeeklyMeals] = useState<Meal[]>([]);
+  const [goals, setGoals] = useState<MacroGoals>(DEFAULT_GOALS);
+  const [loading, setLoading] = useState(true);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const currentUser = await getCurrentUser();
+      setUser(currentUser);
+
+      if (currentUser) {
+        // Load profile goals
+        const profile = await getUserProfile();
+        if (profile) {
+          setGoals({
+            calories: profile.daily_calorie_goal || DEFAULT_GOALS.calories,
+            protein: profile.daily_protein_goal || DEFAULT_GOALS.protein,
+            carbs: profile.daily_carbs_goal || DEFAULT_GOALS.carbs,
+            fat: profile.daily_fat_goal || DEFAULT_GOALS.fat,
+          });
+        }
+
+        // Selected day date string
+        const dateStr = selectedDate.toISOString().split('T')[0];
+        const mealsForDay = await getMealsForDate(dateStr);
+        setDayMeals(mealsForDay as Meal[]);
+
+        // Weekly range for chart
+        const startOfWeek = new Date(selectedDate);
+        startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
+        const endOfWeek = new Date(startOfWeek);
+        endOfWeek.setDate(endOfWeek.getDate() + 6);
+        endOfWeek.setHours(23, 59, 59, 999);
+
+        const rangeMeals = await getMealsForRange(startOfWeek.toISOString(), endOfWeek.toISOString());
+        setWeeklyMeals(rangeMeals as Meal[]);
+      } else {
+        // Fallback to localStorage
+        const stored = localStorage.getItem('nutrack_meals');
+        if (stored) {
+          const allMeals: Meal[] = JSON.parse(stored);
+          const filterDayStr = selectedDate.toDateString();
+          setDayMeals(allMeals.filter((m) => new Date(m.logged_at).toDateString() === filterDayStr));
+          setWeeklyMeals(allMeals);
+        }
+      }
+    } catch (err) {
+      console.error('Error loading history:', err);
+    }
+    setLoading(false);
+  }, [selectedDate]);
 
   useEffect(() => {
-    const stored = localStorage.getItem('nutrack_meals');
-    if (stored) {
-      setAllMeals(JSON.parse(stored));
-    }
-  }, []);
-
-  // Filter meals for the selected date
-  const dayMeals = useMemo(() => {
-    return allMeals.filter(
-      (m) => new Date(m.logged_at).toDateString() === selectedDate.toDateString()
-    );
-  }, [allMeals, selectedDate]);
+    loadData();
+  }, [loadData]);
 
   // Calculate day totals
   const dayTotals = useMemo(() => {
@@ -60,7 +103,7 @@ export default function HistoryPage() {
       day.setDate(day.getDate() + i);
       const dayStr = day.toDateString();
 
-      const dayTotal = allMeals
+      const dayTotal = weeklyMeals
         .filter((m) => new Date(m.logged_at).toDateString() === dayStr)
         .reduce((sum, meal) => sum + meal.items.reduce((s, item) => s + item.calories, 0), 0);
 
@@ -72,10 +115,9 @@ export default function HistoryPage() {
       });
     }
     return data;
-  }, [allMeals, selectedDate]);
+  }, [weeklyMeals, selectedDate]);
 
   const maxCalories = Math.max(goals.calories, ...weeklyData.map((d) => d.calories));
-
   const isToday = selectedDate.toDateString() === new Date().toDateString();
 
   function goToPrevDay() {
@@ -90,10 +132,24 @@ export default function HistoryPage() {
     setSelectedDate(next);
   }
 
-  function handleDeleteMeal(mealId: string) {
-    const updated = allMeals.filter((m) => m.id !== mealId);
-    setAllMeals(updated);
-    localStorage.setItem('nutrack_meals', JSON.stringify(updated));
+  async function handleDeleteMeal(mealId: string) {
+    if (confirm('Are you sure you want to delete this meal?')) {
+      try {
+        if (user) {
+          await deleteMeal(mealId);
+        } else {
+          const stored = localStorage.getItem('nutrack_meals');
+          if (stored) {
+            const allMeals: Meal[] = JSON.parse(stored);
+            const updated = allMeals.filter((m) => m.id !== mealId);
+            localStorage.setItem('nutrack_meals', JSON.stringify(updated));
+          }
+        }
+        loadData();
+      } catch (err) {
+        console.error('Error deleting meal:', err);
+      }
+    }
   }
 
   return (
@@ -187,7 +243,11 @@ export default function HistoryPage() {
       {/* Meals for the Day */}
       <div className="animate-fade-in" style={{ animationDelay: '0.2s' }}>
         <div className="section-title">Meals</div>
-        {dayMeals.length > 0 ? (
+        {loading ? (
+          <div className="card text-center" style={{ padding: 'var(--space-6)', color: 'var(--text-tertiary)' }}>
+            Loading meals...
+          </div>
+        ) : dayMeals.length > 0 ? (
           <div className="stagger-children flex flex-col gap-2">
             {dayMeals.map((meal) => (
               <div key={meal.id} style={{ position: 'relative' }}>

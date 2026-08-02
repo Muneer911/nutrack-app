@@ -1,10 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { signUpUser, signInUser, getCurrentUser } from '@/lib/supabase';
 
-export default function AuthPage() {
+function AuthContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirect = searchParams.get('redirect') || '/';
+
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -12,29 +16,34 @@ export default function AuthPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    // Check if user is already logged in
+    getCurrentUser().then((user) => {
+      if (user) {
+        router.push(redirect);
+      }
+    });
+  }, [router, redirect]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
     try {
-      // For now, since Supabase might not be configured, just save user info locally
       if (isSignUp) {
-        localStorage.setItem('nutrack_user', JSON.stringify({ email, name }));
-      } else {
-        const stored = localStorage.getItem('nutrack_user');
-        if (stored) {
-          const user = JSON.parse(stored);
-          if (user.email !== email) {
-            throw new Error('Invalid email or password');
-          }
+        if (!name.trim()) {
+          throw new Error('Please enter your full name');
         }
-        localStorage.setItem('nutrack_user', JSON.stringify({ email, name: name || email.split('@')[0] }));
+        await signUpUser(email, password, name.trim());
+      } else {
+        await signInUser(email, password);
       }
 
-      router.push('/');
+      router.push(redirect);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      console.error('Auth error:', err);
+      setError(err instanceof Error ? err.message : 'An authentication error occurred');
     }
     setLoading(false);
   }
@@ -47,7 +56,23 @@ export default function AuthPage() {
           Snap a photo, know your meal — effortless calorie tracking powered by AI.
         </div>
 
-        {error && <div className="auth-error mb-4">{error}</div>}
+        {redirect === '/log' && (
+          <div style={{
+            background: 'var(--accent-primary-transparent, rgba(16, 185, 129, 0.15))',
+            border: '1px solid var(--accent-primary)',
+            borderRadius: 'var(--radius-lg)',
+            padding: 'var(--space-3) var(--space-4)',
+            fontSize: 'var(--font-xs)',
+            color: 'var(--accent-primary)',
+            marginBottom: 'var(--space-4)',
+            textAlign: 'center',
+            fontWeight: 600,
+          }}>
+            🔒 Please sign in or create an account to analyze & save your meal.
+          </div>
+        )}
+
+        {error && <div className="auth-error mb-4">⚠️ {error}</div>}
 
         <form className="auth-form" onSubmit={handleSubmit}>
           {isSignUp && (
@@ -60,6 +85,7 @@ export default function AuthPage() {
                 placeholder="John Doe"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                required={isSignUp}
               />
             </div>
           )}
@@ -96,7 +122,7 @@ export default function AuthPage() {
             type="submit"
             disabled={loading}
           >
-            {loading ? 'Please wait...' : isSignUp ? 'Create Account' : 'Sign In'}
+            {loading ? 'Authenticating...' : isSignUp ? 'Create Account' : 'Sign In'}
           </button>
         </form>
 
@@ -112,18 +138,15 @@ export default function AuthPage() {
             {isSignUp ? 'Sign In' : 'Sign Up'}
           </span>
         </div>
-
-        {/* Skip auth for now */}
-        <div className="text-center mt-6">
-          <button
-            className="btn btn-ghost text-xs"
-            onClick={() => router.push('/')}
-            style={{ color: 'var(--text-tertiary)' }}
-          >
-            Skip for now →
-          </button>
-        </div>
       </div>
     </div>
+  );
+}
+
+export default function AuthPage() {
+  return (
+    <Suspense fallback={<div className="auth-container"><div className="auth-card card-glass">Loading...</div></div>}>
+      <AuthContent />
+    </Suspense>
   );
 }

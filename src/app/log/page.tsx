@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import CameraCapture from '@/components/CameraCapture';
 import FoodItemEditor from '@/components/FoodItemEditor';
 import LoadingAnalysis from '@/components/LoadingAnalysis';
-import type { MealItem, MealType, Meal } from '@/types';
+import { getCurrentUser, saveMeal, signUpUser, signInUser } from '@/lib/supabase';
+import type { MealItem, MealType } from '@/types';
+import type { User } from '@supabase/supabase-js';
 
-type LogStep = 'capture' | 'analyzing' | 'review' | 'saved';
+type LogStep = 'auth_check' | 'capture' | 'analyzing' | 'review' | 'saved';
 
 const mealTypes: { value: MealType; emoji: string; label: string }[] = [
   { value: 'breakfast', emoji: '🌅', label: 'Breakfast' },
@@ -18,7 +20,8 @@ const mealTypes: { value: MealType; emoji: string; label: string }[] = [
 
 export default function LogMealPage() {
   const router = useRouter();
-  const [step, setStep] = useState<LogStep>('capture');
+  const [step, setStep] = useState<LogStep>('auth_check');
+  const [user, setUser] = useState<User | null>(null);
   const [mealType, setMealType] = useState<MealType>(getDefaultMealType());
   const [items, setItems] = useState<MealItem[]>([]);
   const [confidence, setConfidence] = useState(0);
@@ -27,7 +30,59 @@ export default function LogMealPage() {
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Auth modal form state
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authName, setAuthName] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+
+  useEffect(() => {
+    checkUser();
+  }, []);
+
+  async function checkUser() {
+    try {
+      const currentUser = await getCurrentUser();
+      setUser(currentUser);
+      setStep(currentUser ? 'capture' : 'auth_check');
+    } catch {
+      setStep('auth_check');
+    }
+  }
+
+  async function handleInlineAuth(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthLoading(true);
+    setError(null);
+
+    try {
+      if (isSignUp) {
+        if (!authName.trim()) throw new Error('Please enter your full name');
+        await signUpUser(authEmail, authPassword, authName.trim());
+      } else {
+        await signInUser(authEmail, authPassword);
+      }
+
+      const authenticatedUser = await getCurrentUser();
+      setUser(authenticatedUser);
+      setStep('capture');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed');
+    }
+    setAuthLoading(false);
+  }
+
   async function handleCapture(base64Image: string, mimeType: string) {
+    // Double-check authentication before proceeding to AI analysis
+    const currentUser = await getCurrentUser();
+    if (!currentUser) {
+      setUser(null);
+      setStep('auth_check');
+      setError('Please log in or sign up before analyzing your meal.');
+      return;
+    }
+
     setImageData(base64Image);
     setStep('analyzing');
     setError(null);
@@ -58,37 +113,22 @@ export default function LogMealPage() {
   async function handleSave() {
     if (items.length === 0) return;
     setIsSaving(true);
+    setError(null);
 
     try {
-      const meal: Meal = {
-        id: crypto.randomUUID(),
-        user_id: 'local-user',
-        meal_type: mealType,
-        photo_url: imageData ? `data:image/jpeg;base64,${imageData}` : null,
-        logged_at: new Date().toISOString(),
-        created_at: new Date().toISOString(),
-        items: items,
-      };
-
-      // Save to localStorage
-      const stored = localStorage.getItem('nutrack_meals');
-      const allMeals: Meal[] = stored ? JSON.parse(stored) : [];
-      allMeals.push(meal);
-      localStorage.setItem('nutrack_meals', JSON.stringify(allMeals));
-
-      // Also try saving to Supabase if configured
-      try {
-        await fetch('/api/meals', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ meal_type: mealType, items }),
-        });
-      } catch {
-        // Supabase not configured, that's fine — localStorage is working
+      const currentUser = await getCurrentUser();
+      if (!currentUser) {
+        setStep('auth_check');
+        throw new Error('Please log in to save your meal.');
       }
 
+      const photoUrl = imageData ? `data:image/jpeg;base64,${imageData}` : undefined;
+
+      // Save directly to Supabase attached to user's account
+      await saveMeal(mealType, items, photoUrl);
+
       setStep('saved');
-      setTimeout(() => router.push('/'), 1500);
+      setTimeout(() => router.push('/'), 1200);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save meal');
     }
@@ -105,6 +145,7 @@ export default function LogMealPage() {
         <div>
           <div className="page-title">Log Meal</div>
           <div className="page-subtitle">
+            {step === 'auth_check' && 'Sign in to analyze & track meals'}
             {step === 'capture' && 'Take a photo of your meal'}
             {step === 'analyzing' && 'AI is analyzing your meal...'}
             {step === 'review' && 'Review & adjust results'}
@@ -122,6 +163,83 @@ export default function LogMealPage() {
       {error && (
         <div className="auth-error animate-fade-in">
           ⚠️ {error}
+        </div>
+      )}
+
+      {/* Step: Auth Required Prompt */}
+      {step === 'auth_check' && !user && (
+        <div className="auth-container animate-scale-in" style={{ padding: 0 }}>
+          <div className="auth-card card-glass w-full">
+            <div className="auth-logo">Nutrack</div>
+            <div className="auth-tagline" style={{ marginBottom: 'var(--space-4)' }}>
+              🔒 Please sign up or log in to analyze your meal and track your daily calorie goals.
+            </div>
+
+            <form className="auth-form" onSubmit={handleInlineAuth}>
+              {isSignUp && (
+                <div className="input-group">
+                  <label className="input-label" htmlFor="inline-auth-name">Full Name</label>
+                  <input
+                    id="inline-auth-name"
+                    className="input"
+                    type="text"
+                    placeholder="John Doe"
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    required={isSignUp}
+                  />
+                </div>
+              )}
+
+              <div className="input-group">
+                <label className="input-label" htmlFor="inline-auth-email">Email</label>
+                <input
+                  id="inline-auth-email"
+                  className="input"
+                  type="email"
+                  placeholder="you@example.com"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="input-group">
+                <label className="input-label" htmlFor="inline-auth-password">Password</label>
+                <input
+                  id="inline-auth-password"
+                  className="input"
+                  type="password"
+                  placeholder="••••••••"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  required
+                  minLength={6}
+                />
+              </div>
+
+              <button
+                className="btn btn-primary btn-lg w-full"
+                type="submit"
+                disabled={authLoading}
+              >
+                {authLoading ? 'Authenticating...' : isSignUp ? 'Create Account & Continue' : 'Sign In & Continue'}
+              </button>
+            </form>
+
+            <div className="auth-toggle" style={{ marginTop: 'var(--space-4)' }}>
+              {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
+              <span
+                className="auth-toggle-link"
+                onClick={() => {
+                  setIsSignUp(!isSignUp);
+                  setError(null);
+                }}
+              >
+                {isSignUp ? 'Sign In' : 'Sign Up'}
+              </span>
+            </div>
+          </div>
         </div>
       )}
 
@@ -206,7 +324,7 @@ export default function LogMealPage() {
               onClick={handleSave}
               disabled={items.length === 0 || isSaving}
             >
-              {isSaving ? 'Saving...' : '✓ Save Meal'}
+              {isSaving ? 'Saving to Database...' : '✓ Save Meal'}
             </button>
           </div>
 
@@ -220,9 +338,9 @@ export default function LogMealPage() {
       {step === 'saved' && (
         <div className="empty-state animate-scale-in">
           <div className="empty-state-icon" style={{ fontSize: '4rem' }}>✅</div>
-          <div className="empty-state-title">Meal Saved!</div>
+          <div className="empty-state-title">Meal Saved to Your Profile!</div>
           <div className="empty-state-text">
-            Redirecting to your dashboard...
+            Updating your daily calorie status...
           </div>
         </div>
       )}

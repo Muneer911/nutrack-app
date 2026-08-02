@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Database } from '@/types';
+import type { Database, MealItem } from '@/types';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -7,9 +7,49 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 // Browser client (for use in client components)
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey);
 
+// Get current user session
+export async function getCurrentUser() {
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user) return null;
+  return user;
+}
+
+// Auth: Sign Up
+export async function signUpUser(email: string, password: string, fullName: string) {
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: {
+        full_name: fullName,
+      },
+    },
+  });
+
+  if (error) throw error;
+  return data;
+}
+
+// Auth: Sign In
+export async function signInUser(email: string, password: string) {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+
+  if (error) throw error;
+  return data;
+}
+
+// Auth: Sign Out
+export async function signOutUser() {
+  const { error } = await supabase.auth.signOut();
+  if (error) throw error;
+}
+
 // Helper: get the current user's profile
 export async function getUserProfile() {
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
   if (!user) return null;
 
   const { data } = await supabase
@@ -21,9 +61,9 @@ export async function getUserProfile() {
   return data;
 }
 
-// Helper: upsert profile
+// Helper: upsert profile goals
 export async function upsertProfile(profile: Partial<Database['public']['Tables']['profiles']['Insert']>) {
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
   if (!user) throw new Error('Not authenticated');
 
   const { data, error } = await supabase
@@ -39,10 +79,10 @@ export async function upsertProfile(profile: Partial<Database['public']['Tables'
 // Helper: save a meal with items
 export async function saveMeal(
   mealType: string,
-  items: Database['public']['Tables']['meal_items']['Insert'][],
+  items: MealItem[],
   photoUrl?: string
 ) {
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
   if (!user) throw new Error('Not authenticated');
 
   // Insert meal
@@ -61,7 +101,14 @@ export async function saveMeal(
 
   // Insert meal items
   const itemsWithMealId = items.map(item => ({
-    ...item,
+    food_name: item.food_name,
+    quantity: item.quantity,
+    calories: item.calories,
+    protein_g: item.protein_g,
+    carbs_g: item.carbs_g,
+    fat_g: item.fat_g,
+    is_ai_estimate: item.is_ai_estimate ?? true,
+    is_user_corrected: item.is_user_corrected ?? false,
     meal_id: meal.id,
   }));
 
@@ -76,7 +123,7 @@ export async function saveMeal(
 
 // Helper: get meals for a specific date
 export async function getMealsForDate(date: string) {
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
   if (!user) return [];
 
   const startOfDay = new Date(date);
@@ -112,7 +159,7 @@ export async function getMealsForDate(date: string) {
 
 // Helper: get meals for a date range (for weekly view)
 export async function getMealsForRange(startDate: string, endDate: string) {
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
   if (!user) return [];
 
   const { data: meals, error } = await supabase
@@ -142,7 +189,6 @@ export async function getMealsForRange(startDate: string, endDate: string) {
 
 // Helper: delete a meal
 export async function deleteMeal(mealId: string) {
-  // Items will cascade delete if FK constraint is set
   const { error } = await supabase
     .from('meals')
     .delete()

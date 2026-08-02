@@ -79,7 +79,7 @@ export interface Database {
       };
       meal_items: {
         Row: MealItem & { id: string; meal_id: string };
-        Insert: Omit<MealItem, 'id'> & { meal_id: string };
+        Insert: Omit<MealItem, 'id'> & { meal_id?: string };
         Update: Partial<Omit<MealItem, 'id' | 'meal_id'>>;
       };
     };
