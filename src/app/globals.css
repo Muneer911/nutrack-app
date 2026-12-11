@@ -176,8 +176,8 @@ input, textarea, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-4) 0;
-  margin-bottom: var(--space-4);
+  padding: var(--space-2) 0;
+  margin-bottom: var(--space-1);
 }
 
 .page-title {
@@ -221,7 +221,7 @@ input, textarea, select {
   background: var(--bg-glass);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: var(--space-5);
+  padding: var(--space-3) var(--space-4);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   transition: all var(--transition-base);
@@ -231,7 +231,7 @@ input, textarea, select {
   background: linear-gradient(135deg, rgba(132, 204, 22, 0.08), rgba(132, 204, 22, 0.02));
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-lg);
-  padding: var(--space-5);
+  padding: var(--space-4);
 }
 
 /* ─── Buttons ─── */
@@ -561,7 +561,7 @@ input, textarea, select {
   align-items: center;
   justify-content: center;
   gap: var(--space-6);
-  padding: var(--space-5) 0;
+  padding: var(--space-2) 0;
 }
 
 .macro-ring {
@@ -620,12 +620,13 @@ input, textarea, select {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1);
 }
 
 .calorie-ring-wrapper {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
 }
@@ -638,7 +639,7 @@ input, textarea, select {
 }
 
 .calorie-ring-value {
-  font-size: var(--font-2xl);
+  font-size: var(--font-xl);
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--text-primary);

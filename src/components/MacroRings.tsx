@@ -25,7 +25,7 @@ export default function MacroRings({
   return (
     <div className="animate-scale-in">
       {/* Main calorie ring */}
-      <div className="calorie-ring-container mb-4">
+      <div className="calorie-ring-container mb-2">
         <SingleRing
           current={calories}
           goal={goals.calories}
@@ -66,8 +66,8 @@ export default function MacroRings({
 
 function SingleRing({ current, goal, label, color, size = 'sm', unit = 'g' }: MacroRingProps) {
   const isLarge = size === 'lg';
-  const svgSize = isLarge ? 160 : 72;
-  const strokeWidth = isLarge ? 10 : 5;
+  const svgSize = isLarge ? 120 : 72;
+  const strokeWidth = isLarge ? 8 : 5;
   const radius = (svgSize - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const progress = Math.min(current / goal, 1);
@@ -75,7 +75,7 @@ function SingleRing({ current, goal, label, color, size = 'sm', unit = 'g' }: Ma
 
   return (
     <div className={isLarge ? 'calorie-ring-wrapper' : 'macro-ring'}>
-      <div className={isLarge ? '' : 'macro-ring-wrapper'}>
+      <div className={isLarge ? '' : 'macro-ring-wrapper'} style={isLarge ? { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' } : undefined}>
         <svg
           className="macro-ring-svg"
           width={svgSize}

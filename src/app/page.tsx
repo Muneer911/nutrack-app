@@ -95,7 +95,7 @@ export default function HomePage() {
   const greeting = getGreeting(userName);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-3">
       {/* Header */}
       <div className="page-header animate-fade-in">
         <div>
@@ -163,13 +163,13 @@ export default function HomePage() {
           fat={Math.round(totals.fat)}
           goals={goals}
         />
-        <div className="text-center mt-4" style={{ fontSize: 'var(--font-sm)', color: 'var(--text-secondary)' }}>
+        <div className="text-center mt-2" style={{ fontSize: 'var(--font-sm)', color: 'var(--text-secondary)' }}>
           <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>{remaining.toLocaleString()}</span> kcal remaining today
         </div>
       </div>
 
       {/* Progress Bars */}
-      <div className="card flex flex-col gap-4 animate-fade-in" style={{ animationDelay: '0.1s' }}>
+      <div className="card flex flex-col gap-3 animate-fade-in" style={{ animationDelay: '0.1s' }}>
         <DailyProgress
           current={totals.calories}
           goal={goals.calories}
